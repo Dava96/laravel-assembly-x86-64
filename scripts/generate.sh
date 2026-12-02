@@ -44,14 +44,24 @@ RUSTC_WORKSPACE_WRAPPER="$scratch/emit-assembly" \
 
 deps="$CARGO_TARGET_DIR/$target/release/deps"
 mkdir -p "$output/assembly"
-for listing in "$deps"/laravel*.s; do
-  test -s "$listing"
-  filename=${listing##*/}
-  cp "$listing" "$output/assembly/${filename%-*}.s"
-done
-
-for crate in laravel laravel_rust_core laravel_rust_http laravel_rust_database laravel_rust_queue laravel_rust_workflow laravel_rust_reverb laravel_rust_search; do
-  test -s "$output/assembly/$crate.s"
+shopt -s nullglob
+pattern='^[^-]+-[[:xdigit:]]+(\..+-cgu\.([0-9]+)\.rcgu)?\.s$'
+for crate in laravel laravel_rust_{cache,client,console,core,database,events,feature,http,notifications,queue,redis,reverb,schedule,search,workflow}; do
+  listings=("$deps"/"$crate"-*.s)
+  if (( ${#listings[@]} == 0 )); then
+    printf 'No assembly generated for %s\n' "$crate" >&2
+    exit 1
+  fi
+  for listing in "${listings[@]}"; do
+    filename=${listing##*/}
+    test -s "$listing"
+    if [[ ! $filename =~ $pattern ]]; then
+      printf 'Unexpected rustc output name %s\n' "$filename" >&2
+      exit 1
+    fi
+    unit=${BASH_REMATCH[2]}
+    cp "$listing" "$output/assembly/$crate${unit:+.$unit}.s"
+  done
 done
 
 {
