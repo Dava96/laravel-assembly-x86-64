@@ -54,14 +54,17 @@ Popped the newest job. The oldest job has been promoted.
 
 ## Performance
 
-These numbers came from a spreadsheet with the formulas disabled.
+**Fictional benchmarks.** No implementations were run and no measurements were taken. We gave all five editions the same `GET /up`, the same beige tower, and the same opportunity to challenge the methodology.
 
-| Metric | Laravel for x86-64 Assembly |
-| --- | ---: |
-| p99 latency | 1 branch, with the wind behind it |
-| Requests per second | All of them, speculatively |
-| Memory footprint | 16 registers and a modest heap we’re counting separately |
-| Cold start | BIOS permitting |
+| Laravel edition | Requests/sec | p99 latency | Lab notes |
+| --- | ---: | ---: | --- |
+| **x86-64 Assembly** | **4,294,967,295** | **1 CPU cycle** | Counted speculative responses. Some may have been rolled back. |
+| [HolyC](https://github.com/parablesoft/laravel-holyc) | 0 observed | One revelation | Perfect score on requests received by divine intervention. |
+| [COBOL](https://github.com/pihedy/laravel-cobol) | 72 | 250 ms plus the batch window | Every response arrived in the correct column. |
+| [Rust](https://github.com/laravel/rust-framework) | 31,337 | 800 µs | The benchmark harness borrowed the trophy. Its lifetime is still under review. |
+| [PHP](https://github.com/laravel/framework) | 8,008 | 4.2 ms | The only one that sent a response to the browser. We excluded that category. |
+
+The Assembly result may look suspiciously like the largest unsigned 32-bit integer. This is a coincidence pending approval from Finance.
 
 ## Roadmap
 
