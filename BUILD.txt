@@ -1,0 +1,30 @@
+Upstream revision: 20df5f7f96c9ee43983e887d1261363924e1ddec
+Target: x86_64-unknown-linux-gnu
+Features: all
+Optimization level: 1
+
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+Assembly SHA-256
+d145cbef9f303c8764c116eded917be4eac9d2d99f1ce548b618a98dd8edff1e  assembly/laravel-rust-cache.s
+827d2aa197c4f765269af8d741fd38e041331d78f302ba84b983b7370ab72c28  assembly/laravel-rust-client.s
+0e2648593299290dd2d6e333f191a95f33db3969902ecd09f564fad96406314d  assembly/laravel-rust-console.s
+9b54c316a0e1a47bf5e1a2d7a47ae77027955b5a301ff6d85eeb1d58839f8695  assembly/laravel-rust-core.s
+ef09be78a749fe287657700f312ed8130e83514e7978ed4dc266295ece6fc5e5  assembly/laravel-rust-database.s
+8c71a90b1fa4e997423b191ec67ee9c39ec8c97daa73e1c749b60a03d5d10212  assembly/laravel-rust-events.s
+e920708c58e9d23a552063727ab539bb8cb440e87e0f22118fd9855a969e87f6  assembly/laravel-rust-feature.s
+ce8512aaa45c9d5cbf2a1928e5ed91bfb8c635513afa1f64628c96e75214d3df  assembly/laravel-rust-http.s
+e31aa956d4502d3b2768ed2e25f5f3ccffd864ddb3066cb25542db3d4edee5e0  assembly/laravel-rust-notifications.s
+52540af5632176f2c268693e7365ad7f4fbc56a9a601c44cd3ba2407bfad3fb7  assembly/laravel-rust-queue.s
+8ac094d65645829fe881807cffdcecc1a8fb0fadc9ff4211fe8ac3a5a64d676a  assembly/laravel-rust-redis.s
+d4d155abfd1d37db36cadded59dc40c5890cbc5b5a954f7b3fffc36d7b5f427e  assembly/laravel-rust-reverb.s
+f2879d61e09415034aa64e952b0f1b90d0d9e3932610f60652b36a6ec9a3a630  assembly/laravel-rust-schedule.s
+149a3c1ad02598addc6964570a6e08f58cd02b89e74e881c85af6e86d1f856b0  assembly/laravel-rust-search.s
+ac48c4eb032b70b56902671452f9e7939f1fae22217aed58af55937a1bd7afa7  assembly/laravel-rust-workflow.s
+894034e44ba6b73209066012bde8e8464af0d24031f11c67ea04963b4f73b44b  assembly/laravel-rust.s

@@ -79,6 +79,8 @@ The Assembly result may look suspiciously like the largest unsigned 32-bit integ
 
 Rust and LLVM generate these listings from the [Laravel for Rust framework](https://github.com/laravel/rust-framework) at upstream commit [`20df5f7`](https://github.com/laravel/rust-framework/commit/20df5f7f96c9ee43983e887d1261363924e1ddec).
 
+[Browse the 16 assembly listings](assembly/) · [Build details and SHA-256 checksums](BUILD.txt) · [Download the repository](https://github.com/Dava96/laravel-assembly-x86-64/archive/refs/heads/main.zip)
+
 To reproduce on x86-64 Linux with Git and a C toolchain, run the following commands.
 
 ```sh
@@ -88,4 +90,4 @@ bash scripts/generate.sh generated
 
 The build enables all upstream framework features and emits GNU/AT&T syntax for the framework's runtime crates. Cargo builds procedural macros and dependency libraries as part of the build. The listings are compiler output for individual crates and need their dependencies to link.
 
-[Upstream MIT license](LICENSE.md) · [Bundled notices](notices/) · Parody inspiration from [Laravel for HolyC](https://github.com/parablesoft/laravel-holyc) and [Laravel for COBOL](https://github.com/pihedy/laravel-cobol).
+[Upstream MIT license](LICENSE.md) · [Bundled notices](notices/) · [Dependency notices archive](notices/dependency-notices.tar.gz) · Parody inspiration from [Laravel for HolyC](https://github.com/parablesoft/laravel-holyc) and [Laravel for COBOL](https://github.com/pihedy/laravel-cobol).
