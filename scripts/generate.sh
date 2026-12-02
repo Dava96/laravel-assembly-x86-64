@@ -23,45 +23,66 @@ git checkout --quiet --detach "$revision"
 cat > "$scratch/emit-assembly" <<'WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
+package=${CARGO_PKG_NAME:-}
+case "$package" in
+  *-macros|*-macro-support) exec "$@" ;;
+  laravel-rust|laravel-rust-*) ;;
+  *) exec "$@" ;;
+esac
+
+out_dir=
+suffix=
+previous=
 for argument in "$@"; do
-  if [[ $argument == proc-macro || $argument == --crate-type=proc-macro ]]; then
-    exec "$@"
-  fi
+  [[ $previous != --out-dir ]] || out_dir=$argument
+  case "$argument" in
+    --out-dir=*) out_dir=${argument#--out-dir=} ;;
+    extra-filename=*|--codegen=extra-filename=*) suffix=${argument##*=} ;;
+  esac
+  previous=$argument
 done
-exec "$@" --emit=asm \
-  --remap-path-prefix="$PWD=laravel-rust-framework" \
+test -n "$out_dir" && test -n "$suffix"
+"$@" --emit=asm \
+  --remap-path-prefix="$FRAMEWORK_SOURCE=laravel-rust-framework" \
   --remap-path-prefix="$CARGO_HOME=/cargo"
+
+# Each runtime crate is named `laravel` in rustc, but Cargo gives it a
+# distinct filename suffix and sets CARGO_PKG_NAME to the real package name.
+shopt -s nullglob
+listings=("$out_dir"/laravel"$suffix"*.s)
+test "${#listings[@]}" -gt 0
+for listing in "${listings[@]}"; do
+  filename=${listing##*/}
+  test -s "$listing"
+  case "$filename" in
+    *.rcgu.s)
+      unit=${filename##*-cgu.}
+      cp "$listing" "$ASSEMBLY_OUTPUT/$package.${unit%.rcgu.s}.s"
+      ;;
+    *) cp "$listing" "$ASSEMBLY_OUTPUT/$package.s" ;;
+  esac
+done
 WRAPPER
 chmod +x "$scratch/emit-assembly"
 
 export CARGO_HOME="$scratch/cargo"
 export CARGO_TARGET_DIR="$scratch/target"
+export FRAMEWORK_SOURCE="$PWD"
+export ASSEMBLY_OUTPUT="$output/assembly"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
 export CARGO_INCREMENTAL=0
+mkdir -p "$ASSEMBLY_OUTPUT"
 RUSTC_WORKSPACE_WRAPPER="$scratch/emit-assembly" \
   cargo +"$toolchain" build --locked --release --target "$target" \
     --package laravel-rust --lib --all-features
 
-deps="$CARGO_TARGET_DIR/$target/release/deps"
-mkdir -p "$output/assembly"
 shopt -s nullglob
-pattern='^[^-]+-[[:xdigit:]]+(\..+-cgu\.([0-9]+)\.rcgu)?\.s$'
-for crate in laravel laravel_rust_{cache,client,console,core,database,events,feature,http,notifications,queue,redis,reverb,schedule,search,workflow}; do
-  listings=("$deps"/"$crate"-*.s)
-  if (( ${#listings[@]} == 0 )); then
-    printf 'No assembly generated for %s\n' "$crate" >&2
+for package in laravel-rust laravel-rust-{cache,client,console,core,database,events,feature,http,notifications,queue,redis,reverb,schedule,search,workflow}; do
+  listings=("$ASSEMBLY_OUTPUT"/"$package".s "$ASSEMBLY_OUTPUT"/"$package".[0-9]*.s)
+  if [[ ! -s ${listings[0]} && ! -s ${listings[1]:-} ]]; then
+    printf 'No assembly generated for %s\n' "$package" >&2
     exit 1
   fi
-  for listing in "${listings[@]}"; do
-    filename=${listing##*/}
-    test -s "$listing"
-    if [[ ! $filename =~ $pattern ]]; then
-      printf 'Unexpected rustc output name %s\n' "$filename" >&2
-      exit 1
-    fi
-    unit=${BASH_REMATCH[2]}
-    cp "$listing" "$output/assembly/$crate${unit:+.$unit}.s"
-  done
 done
 
 {
