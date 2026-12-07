@@ -24,6 +24,12 @@ if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
 fi
 git checkout --quiet --detach "$revision"
 
+mkdir -p "$output/notices"
+cp LICENSE.md "$output/LICENSE.md"
+cp crates/console/src/console/markup/TAILWIND-LICENSE.txt "$output/notices/"
+cp crates/http/src/errors/renderer/*LICENSES.txt "$output/notices/"
+cp crates/http/src/errors/renderer/LICENSE.md "$output/notices/ERROR-RENDERER-LICENSE.md"
+
 # Emit assembly for Laravel's runtime crates. Cargo still links proc macros
 # for the build host and compiles registry dependencies normally.
 cat > "$scratch/emit-assembly" <<'WRAPPER'
@@ -91,19 +97,13 @@ for package in laravel-rust laravel-rust-{cache,client,console,core,database,eve
   fi
 done
 
-{
+(
   printf 'Upstream revision: %s\nTarget: %s\nFeatures: all\nOptimization level: 1\n\n' "$revision" "$target"
   rustc +"$toolchain" --version --verbose
   printf '\nAssembly SHA-256\n'
   cd "$output"
   sha256sum assembly/*.s
-} > "$output/BUILD.txt"
-
-mkdir -p "$output/notices"
-cp LICENSE.md "$output/LICENSE.md"
-cp crates/console/src/console/markup/TAILWIND-LICENSE.txt "$output/notices/"
-cp crates/http/src/errors/renderer/*LICENSES.txt "$output/notices/"
-cp crates/http/src/errors/renderer/LICENSE.md "$output/notices/ERROR-RENDERER-LICENSE.md"
+) > "$output/BUILD.txt"
 
 # Preserve the notices shipped with dependencies that Cargo downloaded.
 cd "$CARGO_HOME/registry/src"
