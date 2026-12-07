@@ -1,0 +1,134 @@
+name: Sync upstream Laravel
+
+on:
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream-laravel
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      previous: ${{ steps.upstream.outputs.previous }}
+      revision: ${{ steps.upstream.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check upstream 0.x
+        id: upstream
+        run: |
+          previous=$(sed -n 's/^Upstream revision: //p' BUILD.txt)
+          ref=$(git ls-remote --exit-code https://github.com/laravel/rust-framework.git refs/heads/0.x)
+          read -r revision _ <<< "$ref"
+          [[ $previous =~ ^[0-9a-f]{40}$ && $revision =~ ^[0-9a-f]{40}$ ]]
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if [[ $revision == "$previous" ]]; then
+            echo "Already up to date with upstream ($revision)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.previous != needs.check.outputs.revision
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - name: Compile upstream Laravel
+        env:
+          UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
+        run: bash scripts/generate.sh "$RUNNER_TEMP/generated" "$UPSTREAM_REVISION" stable
+      - name: Upload generated files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: upstream-assembly
+          path: ${{ runner.temp }}/generated/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  merge:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: upstream-assembly
+          path: ${{ runner.temp }}/generated
+      - name: Verify and stage generated files
+        env:
+          PREVIOUS_REVISION: ${{ needs.check.outputs.previous }}
+          UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
+          LC_ALL: C
+        run: |
+          [[ $(sed -n 's/^Upstream revision: //p' BUILD.txt) == "$PREVIOUS_REVISION" ]]
+          generated="$RUNNER_TEMP/generated"
+          [[ $(sed -n 's/^Upstream revision: //p' "$generated/BUILD.txt") == "$UPSTREAM_REVISION" ]]
+          [[ $(sed -n 's/^Target: //p' "$generated/BUILD.txt") == x86_64-unknown-linux-gnu ]]
+          [[ $(sed -n 's/^Features: //p' "$generated/BUILD.txt") == all ]]
+
+          cd "$generated"
+          shopt -s nullglob dotglob
+          [[ ! -L assembly && ! -L notices ]]
+          listings=(assembly/*)
+          (( ${#listings[@]} > 0 ))
+          for listing in "${listings[@]}"; do
+            [[ $listing =~ ^assembly/laravel-rust(-[a-z0-9-]+)?(\.[0-9]+)?\.s$ ]]
+            [[ -f $listing && ! -L $listing && -s $listing ]]
+            (( $(stat -c %s "$listing") < 100 * 1024 * 1024 ))
+          done
+          cmp <(sed '1,/^Assembly SHA-256$/d' BUILD.txt) <(sha256sum "${listings[@]}")
+
+          support=(BUILD.txt LICENSE.md notices/ERROR-RENDERER-LICENSE.md
+                   notices/HIGHLIGHT-LICENSES.txt notices/TAILWIND-LICENSE.txt
+                   notices/THIRD-PARTY-LICENSES.txt notices/dependency-notices.tar.gz)
+          for file in "${support[@]}"; do
+            [[ -f $file && ! -L $file && -s $file ]]
+            install -m 644 "$file" "$GITHUB_WORKSPACE/$file"
+          done
+
+          cd "$GITHUB_WORKSPACE"
+          git rm -q -- assembly/*.s
+          mkdir -p assembly
+          install -m 644 "$generated"/assembly/*.s assembly/
+          git add -- assembly "${support[@]}"
+      - name: Open and squash-merge update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
+        run: |
+          short=${UPSTREAM_REVISION:0:12}
+          branch="automation/upstream-$short-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          title="Sync Laravel assembly to $short"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git commit -m "$title"
+          git push origin "$branch"
+          pr=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "$title" \
+            --body "Rebuilt all features from https://github.com/laravel/rust-framework/commit/$UPSTREAM_REVISION and verified the generated assembly checksums.")
+          gh pr merge "$pr" --squash --match-head-commit "$(git rev-parse HEAD)" --delete-branch
+          echo "Merged $pr from upstream $UPSTREAM_REVISION." >> "$GITHUB_STEP_SUMMARY"

@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-output=${1:?Usage: scripts/generate.sh OUTPUT_DIRECTORY}
+output=${1:?Usage: scripts/generate.sh OUTPUT_DIRECTORY [UPSTREAM_COMMIT] [RUST_TOOLCHAIN]}
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+revision=${2:-$(sed -n 's/^Upstream revision: //p' "$repo_root/BUILD.txt")}
+toolchain=${3:-$(sed -n 's/^release: //p' "$repo_root/BUILD.txt")}
+if [[ ! $revision =~ ^[0-9a-f]{40}$ || -z $toolchain ]]; then
+  printf 'Expected a full upstream commit SHA and a Rust toolchain\n' >&2
+  exit 1
+fi
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-revision=20df5f7f96c9ee43983e887d1261363924e1ddec
 target=x86_64-unknown-linux-gnu
-toolchain=1.100.1
+export LC_ALL=C
 
 git clone --quiet --no-checkout --depth 1 --branch 0.x https://github.com/laravel/rust-framework.git "$scratch/upstream"
 cd "$scratch/upstream"
@@ -93,7 +99,13 @@ done
   sha256sum assembly/*.s
 } > "$output/BUILD.txt"
 
+mkdir -p "$output/notices"
+cp LICENSE.md "$output/LICENSE.md"
+cp crates/console/src/console/markup/TAILWIND-LICENSE.txt "$output/notices/"
+cp crates/http/src/errors/renderer/*LICENSES.txt "$output/notices/"
+cp crates/http/src/errors/renderer/LICENSE.md "$output/notices/ERROR-RENDERER-LICENSE.md"
+
 # Preserve the notices shipped with dependencies that Cargo downloaded.
 cd "$CARGO_HOME/registry/src"
 find . -type f \( -iname 'license*' -o -iname 'licence*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \) -print0 \
-  | sort -z | tar --null --files-from=- --create --gzip --file="$output/dependency-notices.tar.gz"
+  | sort -z | tar --null --files-from=- --create --gzip --file="$output/notices/dependency-notices.tar.gz"
