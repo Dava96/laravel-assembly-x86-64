@@ -17,9 +17,15 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       previous: ${{ steps.upstream.outputs.previous }}
       revision: ${{ steps.upstream.outputs.revision }}
+      pending_pr: ${{ steps.pending.outputs.number }}
+      pending_head: ${{ steps.pending.outputs.head }}
+      pending_branch: ${{ steps.pending.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,10 +43,28 @@ jobs:
           if [[ $revision == "$previous" ]]; then
             echo "Already up to date with upstream ($revision)." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Look for an existing update from the bot
+        id: pending
+        if: steps.upstream.outputs.previous != steps.upstream.outputs.revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REVISION: ${{ steps.upstream.outputs.revision }}
+        run: |
+          prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main)
+          pending=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg short "${UPSTREAM_REVISION:0:12}" '
+            [.[] | select(.user.login == "github-actions[bot]" and .head.repo.full_name == $repo
+              and .title == ("Sync Laravel assembly to " + $short)
+              and (.head.ref | test("^automation/upstream-" + $short + "-[0-9]+-[0-9]+$")))]
+            | first // empty | [.number, .head.sha, .head.ref] | @tsv
+          ' <<< "$prs")
+          if [[ -n $pending ]]; then
+            read -r number head branch <<< "$pending"
+            printf 'number=%s\nhead=%s\nbranch=%s\n' "$number" "$head" "$branch" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     needs: check
-    if: needs.check.outputs.previous != needs.check.outputs.revision
+    if: needs.check.outputs.previous != needs.check.outputs.revision && needs.check.outputs.pending_pr == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -64,6 +88,9 @@ jobs:
 
   merge:
     needs: [check, build]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.build.result == 'success' || needs.check.outputs.pending_pr != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -74,10 +101,12 @@ jobs:
         with:
           ref: main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.check.outputs.pending_pr == ''
         with:
           name: upstream-assembly
           path: ${{ runner.temp }}/generated
       - name: Verify and stage generated files
+        if: needs.check.outputs.pending_pr == ''
         env:
           PREVIOUS_REVISION: ${{ needs.check.outputs.previous }}
           UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
@@ -114,7 +143,9 @@ jobs:
           mkdir -p assembly
           install -m 644 "$generated"/assembly/*.s assembly/
           git add -- assembly "${support[@]}"
-      - name: Open and squash-merge update
+      - name: Open the update pull request
+        id: open
+        if: needs.check.outputs.pending_pr == ''
         env:
           GH_TOKEN: ${{ github.token }}
           UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
@@ -127,8 +158,41 @@ jobs:
           git switch -c "$branch"
           git commit -m "$title"
           git push origin "$branch"
-          pr=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-            --title "$title" \
-            --body "Rebuilt all features from https://github.com/laravel/rust-framework/commit/$UPSTREAM_REVISION and verified the generated assembly checksums.")
-          gh pr merge "$pr" --squash --match-head-commit "$(git rev-parse HEAD)" --delete-branch
-          echo "Merged $pr from upstream $UPSTREAM_REVISION." >> "$GITHUB_STEP_SUMMARY"
+          pulls="repos/$GITHUB_REPOSITORY/pulls"
+          for attempt in {1..8}; do
+            pr=$(gh api --method GET "$pulls" -f state=open -f base=main \
+              -f head="${GITHUB_REPOSITORY_OWNER}:$branch" --jq '.[0].number // empty') || pr=
+            if [[ -z $pr ]]; then
+              pr=$(gh api --method POST "$pulls" -f base=main -f head="$branch" \
+                -f title="$title" \
+                -f body="Rebuilt all features from https://github.com/laravel/rust-framework/commit/$UPSTREAM_REVISION and verified the generated assembly checksums." \
+                --jq .number) || pr=
+            fi
+            if [[ -n $pr ]]; then
+              printf 'number=%s\nhead=%s\nbranch=%s\n' "$pr" "$(git rev-parse HEAD)" "$branch" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          exit 1
+      - name: Squash-merge the verified update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REVISION: ${{ needs.check.outputs.revision }}
+          PR_NUMBER: ${{ steps.open.outputs.number || needs.check.outputs.pending_pr }}
+          PR_HEAD: ${{ steps.open.outputs.head || needs.check.outputs.pending_head }}
+          PR_BRANCH: ${{ steps.open.outputs.branch || needs.check.outputs.pending_branch }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge"
+          for attempt in {1..8}; do
+            if gh api --method PUT "$endpoint" -f sha="$PR_HEAD" -f merge_method=squash ||
+               gh api "$endpoint" --silent; then
+              echo "Merged PR #$PR_NUMBER from upstream $UPSTREAM_REVISION." >> "$GITHUB_STEP_SUMMARY"
+              if [[ -n $(git ls-remote --heads origin "refs/heads/$PR_BRANCH") ]]; then
+                git push origin --delete "$PR_BRANCH"
+              fi
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          exit 1
